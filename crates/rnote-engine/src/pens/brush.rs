@@ -241,8 +241,23 @@ impl PenBehaviour for Brush {
         PenStyle::Brush
     }
 
-    fn update_state(&mut self, _engine_view: &mut EngineViewMut) -> WidgetFlags {
-        WidgetFlags::default()
+    fn update_state(&mut self, engine_view: &mut EngineViewMut) -> WidgetFlags {
+        let mut widget_flags = WidgetFlags::default();
+        if let BrushState::Drawing {
+            current_stroke_key, ..
+        } = &self.state
+        {
+            let stroke_missing = engine_view.store.get_stroke_ref(*current_stroke_key).is_none()
+                || engine_view
+                    .store
+                    .trashed(*current_stroke_key)
+                    .unwrap_or(true);
+            if stroke_missing {
+                self.state = BrushState::Idle;
+                widget_flags.redraw = true;
+            }
+        }
+        widget_flags
     }
 
     fn handle_event(
@@ -402,6 +417,24 @@ impl PenBehaviour for Brush {
                 if let (Some(shape), Some(ctx), PenEvent::Down { element, modifier_keys }) =
                     (snapped_shape.as_mut(), snap_edit_ctx.as_ref(), &pen_event)
                 {
+                    let stroke_missing = engine_view.store.get_stroke_ref(*current_stroke_key).is_none()
+                        || engine_view
+                            .store
+                            .trashed(*current_stroke_key)
+                            .unwrap_or(true);
+                    if stroke_missing {
+                        self.state = BrushState::Idle;
+                        widget_flags.redraw = true;
+                        return (
+                            EventResult {
+                                handled: false,
+                                propagate: EventPropagation::Proceed,
+                                progress: PenProgress::Finished,
+                            },
+                            widget_flags,
+                        );
+                    }
+
                     if (element.pos - *last_move_pos).length() > 1.5 {
                         *last_move_pos = element.pos;
                         ctx.update_shape(shape, element.pos, modifier_keys);

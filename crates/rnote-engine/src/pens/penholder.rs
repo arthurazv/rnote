@@ -105,6 +105,14 @@ impl PenHolder {
         &self.current_pen
     }
 
+    pub fn current_pen_im(&self) -> &Pen {
+        &self.current_pen
+    }
+
+    pub fn progress(&self) -> PenProgress {
+        self.progress
+    }
+
     pub fn current_pen_mut(&mut self) -> &mut Pen {
         &mut self.current_pen
     }

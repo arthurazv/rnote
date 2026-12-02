@@ -35,11 +35,41 @@ pub fn recognize_shape(points: &[Vector2]) -> Option<Shape> {
     let is_closed = d_close <= 0.35 * diag || d_close <= 0.28 * path_len;
 
     if is_closed {
+        let center = (aabb.mins + aabb.maxs) * 0.5;
+        let rx = (width * 0.5).max(1e-4);
+        let ry = (height * 0.5).max(1e-4);
+
+        let mut sum_box_err = 0.0;
+        let mut sum_ellipse_err = 0.0;
+        let mut corner_quads = [false; 4];
+
+        for &p in points {
+            let nx = (p.x - center.x) / rx;
+            let ny = (p.y - center.y) / ry;
+            sum_box_err += (1.0 - nx.abs()).min(1.0 - ny.abs()).abs();
+            sum_ellipse_err += ((nx * nx + ny * ny).sqrt() - 1.0).abs();
+
+            if nx.abs() + ny.abs() >= 1.50 && nx.abs() >= 0.55 && ny.abs() >= 0.55 {
+                let quad_idx = match (nx >= 0.0, ny >= 0.0) {
+                    (false, false) => 0,
+                    (true, false) => 1,
+                    (true, true) => 2,
+                    (false, true) => 3,
+                };
+                corner_quads[quad_idx] = true;
+            }
+        }
+        let mean_box_err = sum_box_err / points.len() as f64;
+        let mean_ellipse_err = sum_ellipse_err / points.len() as f64;
+        let corners_hit = corner_quads.iter().filter(|&&c| c).count();
+
         // Run Ramer-Douglas-Peucker simplification to detect polygons (triangles, rectangles)
         let simplified = ramer_douglas_peucker(points, 0.065 * diag);
 
         // 1. Triangle: simplifies to 3 vertices (4 points including start/end closure)
-        if simplified.len() == 4 || (simplified.len() == 3 && d_close <= 0.15 * diag) {
+        if (simplified.len() == 4 || (simplified.len() == 3 && d_close <= 0.15 * diag))
+            && corners_hit < 4
+        {
             let v0 = simplified[0];
             let v1 = simplified[1];
             let v2 = simplified[2];
@@ -49,49 +79,41 @@ pub fn recognize_shape(points: &[Vector2]) -> Option<Shape> {
             }));
         }
 
-        // 2. Rectangle / Quadrilateral: simplifies to 4 vertices (5 points including closure)
-        if simplified.len() == 5 {
-            // Check if angles are approximately 90 degrees
-            let v0 = simplified[0];
-            let v1 = simplified[1];
-            let v2 = simplified[2];
-            let v3 = simplified[3];
+        // 2. Rectangle / Square:
+        //    Check 4-vertex RDP (5 pts when started at corner, or 6 pts when started mid-edge)
+        //    AND geometric box-vs-ellipse fit so hand-drawn closed squares never become circles.
+        let check_quad_right_angles = |v0: Vector2, v1: Vector2, v2: Vector2, v3: Vector2| -> bool {
+            let e0 = (v1 - v0).normalize_or_zero();
+            let e1 = (v2 - v1).normalize_or_zero();
+            let e2 = (v3 - v2).normalize_or_zero();
+            let e3 = (v0 - v3).normalize_or_zero();
+            e0.dot(e1).abs() <= 0.40
+                && e1.dot(e2).abs() <= 0.40
+                && e2.dot(e3).abs() <= 0.40
+                && e3.dot(e0).abs() <= 0.40
+        };
 
-            let e0 = (v1 - v0).normalize();
-            let e1 = (v2 - v1).normalize();
-            let e2 = (v3 - v2).normalize();
-            let e3 = (v0 - v3).normalize();
+        let is_rdp_rect = (simplified.len() == 5
+            && check_quad_right_angles(simplified[0], simplified[1], simplified[2], simplified[3]))
+            || (simplified.len() == 6
+                && check_quad_right_angles(
+                    simplified[1],
+                    simplified[2],
+                    simplified[3],
+                    simplified[4],
+                ));
 
-            // Dot products of adjacent edges should be close to 0 for ~90 degrees
-            let dot01 = e0.dot(e1).abs();
-            let dot12 = e1.dot(e2).abs();
-            let dot23 = e2.dot(e3).abs();
-            let dot30 = e3.dot(e0).abs();
+        let is_box_fit =
+            mean_box_err <= 0.11 && (mean_box_err < mean_ellipse_err * 0.90 || corners_hit >= 3);
 
-            if dot01 <= 0.35 && dot12 <= 0.35 && dot23 <= 0.35 && dot30 <= 0.35 {
-                return Some(Shape::Rectangle(Rectangle::from_corners(
-                    aabb.mins, aabb.maxs,
-                )));
-            }
+        if is_rdp_rect || is_box_fit {
+            return Some(Shape::Rectangle(Rectangle::from_corners(
+                aabb.mins, aabb.maxs,
+            )));
         }
 
-        // 3. Circle / Ellipse
-        let center = (aabb.mins + aabb.maxs) * 0.5;
-        let mut sum_dist = 0.0;
-        for &p in points {
-            sum_dist += (p - center).length();
-        }
-        let mean_radius = sum_dist / points.len() as f64;
-
-        let mut sum_var = 0.0;
-        for &p in points {
-            let diff = (p - center).length() - mean_radius;
-            sum_var += diff * diff;
-        }
-        let std_dev = (sum_var / points.len() as f64).sqrt();
-        let cv = std_dev / mean_radius.max(1e-4);
-
-        if cv <= 0.14 {
+        // 3. Circle / Ellipse: only when normalized ellipse fit clearly beats box fit
+        if mean_ellipse_err <= 0.11 && mean_ellipse_err < mean_box_err * 0.85 && corners_hit <= 1 {
             let aspect_diff = (width - height).abs() / width.max(height).max(1e-4);
             if aspect_diff <= 0.25 {
                 // Perfect Circle
@@ -550,5 +572,89 @@ mod tests {
             None,
             t0 + Duration::from_millis(670),
         );
+    }
+
+    #[test]
+    fn test_recognize_square_mid_edge_and_overshoot() {
+        // Hand-drawn square started in the middle of the top edge with slight closure overshoot
+        let mut points = Vec::new();
+        // Top-right half: (50, 0) -> (100, 0)
+        for i in 0..=8 {
+            points.push(Vector2::new(50.0 + i as f64 * (50.0 / 8.0), 0.0));
+        }
+        // Right edge: (100, 0) -> (100, 100)
+        for i in 1..=12 {
+            points.push(Vector2::new(100.0, i as f64 * (100.0 / 12.0)));
+        }
+        // Bottom edge: (100, 100) -> (0, 100)
+        for i in 1..=12 {
+            points.push(Vector2::new(100.0 - i as f64 * (100.0 / 12.0), 100.0));
+        }
+        // Left edge: (0, 100) -> (0, 0)
+        for i in 1..=12 {
+            points.push(Vector2::new(0.0, 100.0 - i as f64 * (100.0 / 12.0)));
+        }
+        // Top-left half with slight overshoot past (50, 0) -> (58, 2)
+        for i in 1..=10 {
+            points.push(Vector2::new(i as f64 * 5.8, (i as f64 / 10.0) * 2.0));
+        }
+        let recognized = recognize_shape(&points);
+        assert!(
+            matches!(recognized, Some(Shape::Rectangle(_))),
+            "Expected Rectangle for closed square started mid-edge, got {recognized:?}"
+        );
+    }
+
+    #[test]
+    fn test_brush_undo_during_hold_shape_edit_clears_state() {
+        use crate::Engine;
+        use rnote_compose::penevent::{PenEvent, PenProgress};
+        use rnote_compose::penpath::Element;
+        use std::collections::HashSet;
+        use std::time::{Duration, Instant};
+
+        let mut engine = Engine::default();
+        let t0 = Instant::now();
+
+        // Draw a straight line and hold to snap into ShapeStroke::Line
+        for i in 0..8 {
+            let pos = Vector2::new(10.0 + i as f64 * 20.0, 50.0);
+            let _ = engine.handle_pen_event(
+                PenEvent::Down {
+                    element: Element::new(pos, 0.5),
+                    modifier_keys: HashSet::new(),
+                },
+                None,
+                t0 + Duration::from_millis(i * 15),
+            );
+        }
+        let _ = engine.handle_pen_event(
+            PenEvent::Down {
+                element: Element::new(Vector2::new(150.0, 50.0), 0.5),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0 + Duration::from_millis(600),
+        );
+        assert_eq!(engine.store.stroke_keys_as_rendered().len(), 1);
+        assert_eq!(engine.penholder.progress(), PenProgress::InProgress);
+
+        // Press Undo while still pulling the snapped line (without PenEvent::Up)
+        let _ = engine.undo(t0 + Duration::from_millis(620));
+
+        // Both the stroke AND the active Brush drawing/handle state must be cleared!
+        assert_eq!(engine.store.stroke_keys_as_rendered().len(), 0);
+        assert_eq!(engine.penholder.progress(), PenProgress::Finished);
+
+        // Subsequent strokes must work normally right away
+        let _ = engine.handle_pen_event(
+            PenEvent::Down {
+                element: Element::new(Vector2::new(20.0, 20.0), 0.5),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0 + Duration::from_millis(700),
+        );
+        assert_eq!(engine.store.stroke_keys_as_rendered().len(), 1);
     }
 }

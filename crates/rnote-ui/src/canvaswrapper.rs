@@ -564,6 +564,7 @@ mod imp {
                     obj,
                     move |gesture, _| {
                         gesture.set_state(EventSequenceState::Claimed);
+                        canvaswrapper.canvas().reset_pointer_state();
                         zoom_start_time.set(Instant::now());
                         pinch_occurred.set(false);
 
@@ -653,6 +654,7 @@ mod imp {
                         if !pinch_occurred.get() && zoom_start_time.get().elapsed() < std::time::Duration::from_millis(300) {
                             if last_two_finger_tap.get().is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(450)) {
                                 last_two_finger_tap.set(None);
+                                canvaswrapper.canvas().reset_pointer_state();
                                 let widget_flags = canvaswrapper.canvas().engine_mut().undo(Instant::now());
                                 canvaswrapper.canvas().emit_handle_widget_flags(widget_flags);
                                 if let Some(appwindow) = canvaswrapper
@@ -797,6 +799,7 @@ mod imp {
                         let canvas = canvaswrapper.canvas();
                         if n_press == 2 {
                             gesture.set_state(EventSequenceState::Claimed);
+                            canvas.reset_pointer_state();
                             let widget_flags = canvas.engine_mut().undo(Instant::now());
                             canvas.emit_handle_widget_flags(widget_flags);
                             if let Some(appwindow) = canvaswrapper
@@ -810,6 +813,7 @@ mod imp {
                             }
                         } else if n_press == 3 {
                             gesture.set_state(EventSequenceState::Claimed);
+                            canvas.reset_pointer_state();
                             let widget_flags = canvas.engine_mut().redo(Instant::now());
                             canvas.emit_handle_widget_flags(widget_flags);
                             if let Some(appwindow) = canvaswrapper

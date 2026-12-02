@@ -823,6 +823,7 @@ impl RnAppWindow {
                 let Some(canvas) = appwindow.active_tab_canvas() else {
                     return;
                 };
+                canvas.reset_pointer_state();
                 let widget_flags = canvas.engine_mut().undo(Instant::now());
                 appwindow.handle_widget_flags(widget_flags, &canvas);
             }
@@ -836,6 +837,7 @@ impl RnAppWindow {
                 let Some(canvas) = appwindow.active_tab_canvas() else {
                     return;
                 };
+                canvas.reset_pointer_state();
                 let widget_flags = canvas.engine_mut().redo(Instant::now());
                 appwindow.handle_widget_flags(widget_flags, &canvas);
             }

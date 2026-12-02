@@ -100,6 +100,8 @@ mod imp {
         pub(crate) stylus_tool: Cell<rnote_engine::pens::PenStyle>,
         pub(crate) mouse_tool: Cell<rnote_engine::pens::PenStyle>,
         pub(crate) last_input_is_stylus: Cell<Option<bool>>,
+        pub(crate) pen_state: Cell<PenState>,
+        pub(crate) stylus_active: Cell<bool>,
 
         pub(crate) search_matches: RefCell<Vec<rnote_engine::textsearch::SearchMatch>>,
         pub(crate) search_active_idx: Cell<Option<usize>>,
@@ -212,6 +214,8 @@ mod imp {
                 stylus_tool: Cell::new(rnote_engine::pens::PenStyle::Brush),
                 mouse_tool: Cell::new(rnote_engine::pens::PenStyle::Selector),
                 last_input_is_stylus: Cell::new(None),
+                pen_state: Cell::new(PenState::Up),
+                stylus_active: Cell::new(false),
 
                 search_matches: RefCell::new(Vec::new()),
                 search_active_idx: Cell::new(None),
@@ -570,13 +574,7 @@ mod imp {
             let obj = self.obj();
 
             // Pointer controller
-            let pen_state = Cell::new(PenState::Up);
-            let stylus_active = Cell::new(false);
             self.pointer_controller.connect_event(clone!(
-                #[strong]
-                pen_state,
-                #[strong]
-                stylus_active,
                 #[weak(rename_to=canvas)]
                 obj,
                 #[upgrade_or]
@@ -586,11 +584,11 @@ mod imp {
                         super::input::handle_pointer_controller_event(
                             &canvas,
                             event,
-                            pen_state.get(),
-                            stylus_active.get(),
+                            canvas.imp().pen_state.get(),
+                            canvas.imp().stylus_active.get(),
                         );
-                    pen_state.set(new_state);
-                    stylus_active.set(new_stylus_active);
+                    canvas.imp().pen_state.set(new_state);
+                    canvas.imp().stylus_active.set(new_stylus_active);
                     canvas.emit_handle_widget_flags(widget_flags);
                     propagation
                 }
@@ -906,6 +904,14 @@ impl RnCanvas {
     #[allow(unused)]
     pub(crate) fn show_drawing_cursor(&self) -> bool {
         self.property::<bool>("show-drawing-cursor")
+    }
+
+    /// Resets transient pointer/stylus input state (e.g. after mid-stroke Undo/Redo or pinch-zoom).
+    pub(crate) fn reset_pointer_state(&self) {
+        let imp = self.imp();
+        imp.pen_state.set(PenState::Up);
+        imp.stylus_active.set(false);
+        self.enable_drawing_cursor(false);
     }
 
     /// Toggles independent per-device tool memory (Stylus vs Trackpad/Mouse).

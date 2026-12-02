@@ -414,7 +414,20 @@ impl Engine {
 
     /// Undo the latest changes.
     pub fn undo(&mut self, now: Instant) -> WidgetFlags {
-        self.store.undo(now)
+        let mut widget_flags = WidgetFlags::default();
+        if matches!(self.penholder.current_pen_im(), crate::pens::Pen::Brush(_))
+            && self.penholder.progress() == rnote_compose::penevent::PenProgress::InProgress
+        {
+            let (_, cancel_flags) = self.penholder.handle_pen_event(
+                PenEvent::Cancel,
+                None,
+                now,
+                &mut engine_view_mut!(self),
+            );
+            widget_flags |= cancel_flags;
+        }
+        widget_flags
+            | self.store.undo(now)
             | self.doc_resize_autoexpand()
             | self.current_pen_update_state()
             | self.update_rendering_current_viewport()
