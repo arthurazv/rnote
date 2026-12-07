@@ -311,6 +311,7 @@ impl BitmapImage {
         let rectangle = Rectangle {
             cuboid: p2d::shape::Cuboid::new(size * 0.5),
             affine: transform,
+            corner_radius: 0.0,
         };
 
         Ok(Self {
@@ -440,6 +441,7 @@ impl BitmapImage {
                 let rectangle = Rectangle {
                     cuboid: p2d::shape::Cuboid::new(image_size * 0.5),
                     affine: transform,
+                    corner_radius: 0.0,
                 };
                 let text_runs = crate::textsearch::extract_text_from_pdf_page(page);
                 let pdf_source = Some(PdfPageSource {

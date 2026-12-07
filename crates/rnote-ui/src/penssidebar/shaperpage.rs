@@ -181,6 +181,8 @@ impl RnShaperPage {
                 page.stroke_width_picker.set_stroke_width(stroke_width);
             }
         }
+
+        appwindow.overlays().refresh_diagram_bar(appwindow);
     }
 
     pub(crate) fn shapebuildertype(&self) -> Option<ShapeBuilderType> {
@@ -482,6 +484,7 @@ impl RnShaperPage {
                             .imp()
                             .shapebuildertype_menubutton
                             .set_icon_name(&icon_name);
+                        appwindow.overlays().refresh_diagram_bar(&appwindow);
                     }
                 }
             ),
@@ -663,7 +666,9 @@ fn shape_builder_type_icons_get_groups() -> Vec<GroupedIconPickerGroupData> {
             icons: StringList::new(&[
                 "shapebuilder-line-symbolic",
                 "shapebuilder-arrow-symbolic",
+                "shapebuilder-roundedrectangle-symbolic",
                 "shapebuilder-rectangle-symbolic",
+                "shapebuilder-diamond-symbolic",
                 "shapebuilder-grid-symbolic",
             ]),
         },
@@ -700,7 +705,9 @@ fn shape_builder_type_icons_to_display_name(icon_name: &str) -> String {
     {
         ShapeBuilderType::Arrow => gettext("Arrow"),
         ShapeBuilderType::Line => gettext("Line"),
+        ShapeBuilderType::RoundedRectangle => gettext("Rounded Rectangle"),
         ShapeBuilderType::Rectangle => gettext("Rectangle"),
+        ShapeBuilderType::Diamond => gettext("Diamond"),
         ShapeBuilderType::Grid => gettext("Grid"),
         ShapeBuilderType::CoordSystem2D => gettext("2D coordinate system"),
         ShapeBuilderType::CoordSystem3D => gettext("3D coordinate system"),

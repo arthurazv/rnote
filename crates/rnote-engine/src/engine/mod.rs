@@ -36,6 +36,7 @@ use p2d::math::Vector2;
 use rnote_compose::eventresult::EventPropagation;
 use rnote_compose::ext::AabbExt;
 use rnote_compose::penevent::{PenEvent, ShortcutKey};
+use rnote_compose::shapes::Shapeable;
 use rnote_compose::{Color, SplitOrder};
 use serde::{Deserialize, Serialize};
 use snapshot::Snapshotable;
@@ -1148,6 +1149,19 @@ impl Engine {
                     crate::strokes::Stroke::TextStroke(t) => {
                         matches.extend(crate::textsearch::search_text_stroke(t, query));
                     }
+                    crate::strokes::Stroke::ShapeStroke(s) => {
+                        if let Some(ref label) = s.label
+                            && !label.text.trim().is_empty()
+                            && label.text.to_lowercase().contains(&query.to_lowercase())
+                        {
+                            let b = s.bounds();
+                            matches.push(crate::textsearch::SearchMatch {
+                                bounds: b,
+                                text: label.text.clone(),
+                                center: b.center(),
+                            });
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -1164,6 +1178,69 @@ impl Engine {
         });
 
         matches
+    }
+
+    /// Starts inline centered label editing on the topmost shape containing `pos`.
+    pub fn begin_edit_shape_label_at(&mut self, pos: Vector2) -> (bool, WidgetFlags) {
+        let mut fallback_key = None;
+        let mut preferred_key = None;
+
+        for key in self.store.stroke_keys_as_rendered().into_iter().rev() {
+            if self.store.stroke_layer(key)
+                == Some(crate::store::chrono_comp::StrokeLayer::Document)
+            {
+                continue;
+            }
+            if let Some(crate::strokes::Stroke::ShapeStroke(s)) = self.store.get_stroke_ref(key)
+                && s.bounds().contains_local_point(pos)
+            {
+                if matches!(
+                    s.shape,
+                    rnote_compose::shapes::Shape::Rectangle(_)
+                        | rnote_compose::shapes::Shape::Ellipse(_)
+                        | rnote_compose::shapes::Shape::Polygon(_)
+                ) {
+                    preferred_key = Some(key);
+                    break;
+                } else if fallback_key.is_none() {
+                    fallback_key = Some(key);
+                }
+            }
+        }
+
+        let Some(target_key) = preferred_key.or(fallback_key) else {
+            return (false, WidgetFlags::default());
+        };
+
+        let mut widget_flags = self.change_pen_style(PenStyle::Selector);
+        if let Pen::Selector(selector) = self.penholder.current_pen_mut() {
+            widget_flags |= selector.begin_edit_shape_label(target_key, &mut engine_view_mut!(self));
+            return (true, widget_flags);
+        }
+        (false, widget_flags)
+    }
+
+    /// Starts inline centered label editing on the most recently created closed shape in Shaper.
+    pub fn begin_edit_last_shaper_label(&mut self) -> (bool, WidgetFlags) {
+        let last_key = match self.penholder.current_pen_im() {
+            Pen::Shaper(shaper) => shaper.last_created_shape_key(),
+            _ => None,
+        };
+        let Some(key) = last_key else {
+            return (false, WidgetFlags::default());
+        };
+        let exists = self.store.get_stroke_ref(key).is_some()
+            && !self.store.trashed(key).unwrap_or(true);
+        if !exists {
+            return (false, WidgetFlags::default());
+        }
+
+        let mut widget_flags = self.change_pen_style(PenStyle::Selector);
+        if let Pen::Selector(selector) = self.penholder.current_pen_mut() {
+            widget_flags |= selector.begin_edit_shape_label(key, &mut engine_view_mut!(self));
+            return (true, widget_flags);
+        }
+        (false, widget_flags)
     }
 
     /// Extracts text contained within the given bounding box (or current selection if None) in natural reading order.

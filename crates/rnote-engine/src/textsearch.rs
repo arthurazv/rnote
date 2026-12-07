@@ -333,6 +333,7 @@ mod tests {
         let rect = Rectangle {
             cuboid: p2d::shape::Cuboid::new(Vector2::new(500.0, 700.0)),
             affine: DAffine2::from_translation(Vector2::new(500.0, 700.0)),
+            corner_radius: 0.0,
         };
 
         // Single word search (case-insensitive)

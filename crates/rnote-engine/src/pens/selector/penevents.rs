@@ -13,21 +13,80 @@ use rnote_compose::eventresult::{EventPropagation, EventResult};
 use rnote_compose::ext::{AabbExt, Vector2Ext};
 use rnote_compose::penevent::{KeyboardKey, ModifierKey, PenProgress};
 use rnote_compose::penpath::Element;
+use rnote_compose::shapes::Shapeable;
 use std::collections::HashSet;
 use std::time::Instant;
 
+use unicode_segmentation::UnicodeSegmentation;
+
 impl Selector {
+    fn regen_shape_label_stroke(stroke_key: StrokeKey, engine_view: &mut EngineViewMut) {
+        engine_view.store.update_geometry_for_stroke(stroke_key);
+        engine_view.store.regenerate_rendering_for_stroke_threaded(
+            engine_view.tasks_tx.clone(),
+            stroke_key,
+            engine_view.camera.viewport(),
+            engine_view.camera.image_scale(),
+        );
+    }
+
+    pub(super) fn finish_edit_shape_label(
+        &mut self,
+        stroke_key: StrokeKey,
+        now: Instant,
+        engine_view: &mut EngineViewMut,
+    ) -> WidgetFlags {
+        if let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+            engine_view.store.get_stroke_mut(stroke_key)
+            && shapestroke
+                .label
+                .as_ref()
+                .is_some_and(|l| l.text.is_empty())
+        {
+            shapestroke.label = None;
+        }
+        Self::regen_shape_label_stroke(stroke_key, engine_view);
+        let mut wf = engine_view.store.record(now);
+        self.state = SelectorState::Idle;
+        wf.enable_text_input = Some(false);
+        wf.store_modified = true;
+        wf.redraw = true;
+        wf
+    }
+
     pub(super) fn handle_pen_event_down(
         &mut self,
         element: Element,
         modifier_keys: HashSet<ModifierKey>,
-        _now: Instant,
+        now: Instant,
         engine_view: &mut EngineViewMut,
     ) -> (EventResult<PenProgress>, WidgetFlags) {
         let mut widget_flags = WidgetFlags::default();
         self.pos = Some(element.pos);
 
+        let mut finish_edit_key: Option<StrokeKey> = None;
         let event_result = match &mut self.state {
+            SelectorState::EditShapeLabel { stroke_key } => {
+                let key = *stroke_key;
+                let inside = engine_view
+                    .store
+                    .get_stroke_ref(key)
+                    .is_some_and(|s| s.bounds().contains_local_point(element.pos));
+                if inside {
+                    EventResult {
+                        handled: true,
+                        propagate: EventPropagation::Stop,
+                        progress: PenProgress::InProgress,
+                    }
+                } else {
+                    finish_edit_key = Some(key);
+                    EventResult {
+                        handled: true,
+                        propagate: EventPropagation::Stop,
+                        progress: PenProgress::Finished,
+                    }
+                }
+            }
             SelectorState::Idle
             | SelectorState::TextSelected { .. }
             | SelectorState::AreaSelected { .. } => {
@@ -457,6 +516,10 @@ impl Selector {
             }
         };
 
+        if let Some(key) = finish_edit_key {
+            widget_flags |= self.finish_edit_shape_label(key, now, engine_view);
+        }
+
         (event_result, widget_flags)
     }
 
@@ -477,6 +540,11 @@ impl Selector {
                 handled: false,
                 propagate: EventPropagation::Proceed,
                 progress: PenProgress::Idle,
+            },
+            SelectorState::EditShapeLabel { .. } => EventResult {
+                handled: false,
+                propagate: EventPropagation::Proceed,
+                progress: PenProgress::InProgress,
             },
             SelectorState::Selecting { path } => {
                 let mut progress = PenProgress::Finished;
@@ -767,6 +835,11 @@ impl Selector {
                 propagate: EventPropagation::Proceed,
                 progress: PenProgress::Idle,
             },
+            SelectorState::EditShapeLabel { .. } => EventResult {
+                handled: false,
+                propagate: EventPropagation::Proceed,
+                progress: PenProgress::InProgress,
+            },
             SelectorState::Selecting { .. } => EventResult {
                 handled: true,
                 propagate: EventPropagation::Stop,
@@ -790,13 +863,81 @@ impl Selector {
         &mut self,
         keyboard_key: KeyboardKey,
         modifier_keys: HashSet<ModifierKey>,
-        _now: Instant,
+        now: Instant,
         engine_view: &mut EngineViewMut,
     ) -> (EventResult<PenProgress>, WidgetFlags) {
         let mut widget_flags = WidgetFlags::default();
         self.pos = None;
 
+        let mut enter_edit_shape: Option<StrokeKey> = None;
+        let mut finish_edit_shape: Option<StrokeKey> = None;
+
         let event_result = match &mut self.state {
+            SelectorState::EditShapeLabel { stroke_key } => {
+                let key = *stroke_key;
+                match keyboard_key {
+                    KeyboardKey::BackSpace => {
+                        if let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+                            engine_view.store.get_stroke_mut(key)
+                            && let Some(ref mut label) = shapestroke.label
+                            && let Some((last_idx, _)) =
+                                label.text.grapheme_indices(true).next_back()
+                        {
+                            label.text.truncate(last_idx);
+                        }
+                        Self::regen_shape_label_stroke(key, engine_view);
+                        widget_flags.store_modified = true;
+                        widget_flags.redraw = true;
+                        EventResult {
+                            handled: true,
+                            propagate: EventPropagation::Stop,
+                            progress: PenProgress::InProgress,
+                        }
+                    }
+                    KeyboardKey::CarriageReturn | KeyboardKey::Linefeed => {
+                        if modifier_keys.contains(&ModifierKey::KeyboardShift) {
+                            if let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+                                engine_view.store.get_stroke_mut(key)
+                            {
+                                let label = shapestroke.label.get_or_insert_with(|| {
+                                    crate::strokes::ShapeStroke::default_label_for_style(
+                                        &shapestroke.style,
+                                    )
+                                });
+                                label.text.push('\n');
+                            }
+                            Self::regen_shape_label_stroke(key, engine_view);
+                            widget_flags.store_modified = true;
+                            widget_flags.redraw = true;
+                            EventResult {
+                                handled: true,
+                                propagate: EventPropagation::Stop,
+                                progress: PenProgress::InProgress,
+                            }
+                        } else {
+                            finish_edit_shape = Some(key);
+                            EventResult {
+                                handled: true,
+                                propagate: EventPropagation::Stop,
+                                progress: PenProgress::Finished,
+                            }
+                        }
+                    }
+                    KeyboardKey::Escape => {
+                        finish_edit_shape = Some(key);
+                        EventResult {
+                            handled: true,
+                            propagate: EventPropagation::Stop,
+                            progress: PenProgress::Finished,
+                        }
+                    }
+                    _ => EventResult {
+                        handled: false,
+                        propagate: EventPropagation::Proceed,
+                        progress: PenProgress::InProgress,
+                    },
+                }
+            }
             SelectorState::Idle => match keyboard_key {
                 KeyboardKey::Unicode('a') => {
                     if modifier_keys.contains(&ModifierKey::KeyboardCtrl) {
@@ -930,6 +1071,24 @@ impl Selector {
                             progress: PenProgress::Finished,
                         }
                     }
+                    KeyboardKey::CarriageReturn | KeyboardKey::Linefeed => {
+                        if let Some((key, _)) =
+                            Self::single_selected_shape(selection, engine_view.store)
+                        {
+                            enter_edit_shape = Some(key);
+                            EventResult {
+                                handled: true,
+                                propagate: EventPropagation::Stop,
+                                progress: PenProgress::InProgress,
+                            }
+                        } else {
+                            EventResult {
+                                handled: false,
+                                propagate: EventPropagation::Proceed,
+                                progress: PenProgress::InProgress,
+                            }
+                        }
+                    }
                     _ => EventResult {
                         handled: false,
                         propagate: EventPropagation::Proceed,
@@ -939,19 +1098,45 @@ impl Selector {
             }
         };
 
+        if let Some(key) = enter_edit_shape {
+            widget_flags |= self.begin_edit_shape_label(key, engine_view);
+        }
+        if let Some(key) = finish_edit_shape {
+            widget_flags |= self.finish_edit_shape_label(key, now, engine_view);
+        }
+
         (event_result, widget_flags)
     }
 
     pub(super) fn handle_pen_event_text(
         &mut self,
-        _text: String,
+        text: String,
         _now: Instant,
-        _engine_view: &mut EngineViewMut,
+        engine_view: &mut EngineViewMut,
     ) -> (EventResult<PenProgress>, WidgetFlags) {
-        let widget_flags = WidgetFlags::default();
+        let mut widget_flags = WidgetFlags::default();
         self.pos = None;
 
         let event_result = match &mut self.state {
+            SelectorState::EditShapeLabel { stroke_key } => {
+                let key = *stroke_key;
+                if let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+                    engine_view.store.get_stroke_mut(key)
+                {
+                    let label = shapestroke.label.get_or_insert_with(|| {
+                        crate::strokes::ShapeStroke::default_label_for_style(&shapestroke.style)
+                    });
+                    label.text.push_str(&text);
+                }
+                Self::regen_shape_label_stroke(key, engine_view);
+                widget_flags.store_modified = true;
+                widget_flags.redraw = true;
+                EventResult {
+                    handled: true,
+                    propagate: EventPropagation::Stop,
+                    progress: PenProgress::InProgress,
+                }
+            }
             SelectorState::Idle
             | SelectorState::TextSelected { .. }
             | SelectorState::AreaSelected { .. } => EventResult {
@@ -976,13 +1161,22 @@ impl Selector {
 
     pub(super) fn handle_pen_event_cancel(
         &mut self,
-        _now: Instant,
+        now: Instant,
         engine_view: &mut EngineViewMut,
     ) -> (EventResult<PenProgress>, WidgetFlags) {
         let mut widget_flags = WidgetFlags::default();
         self.pos = None;
 
+        let mut finish_edit_shape: Option<StrokeKey> = None;
         let event_result = match &mut self.state {
+            SelectorState::EditShapeLabel { stroke_key } => {
+                finish_edit_shape = Some(*stroke_key);
+                EventResult {
+                    handled: true,
+                    propagate: EventPropagation::Stop,
+                    progress: PenProgress::Finished,
+                }
+            }
             SelectorState::Idle
             | SelectorState::TextSelected { .. }
             | SelectorState::AreaSelected { .. } => EventResult {
@@ -1008,6 +1202,10 @@ impl Selector {
                 }
             }
         };
+
+        if let Some(key) = finish_edit_shape {
+            widget_flags |= self.finish_edit_shape_label(key, now, engine_view);
+        }
 
         (event_result, widget_flags)
     }

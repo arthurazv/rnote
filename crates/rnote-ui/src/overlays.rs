@@ -8,8 +8,10 @@ use gtk4::{
     CompositeTemplate, Overlay, ProgressBar, ScrolledWindow, Widget, gio, glib, glib::clone,
     prelude::*, subclass::prelude::*,
 };
+use rnote_compose::builders::ShapeBuilderType;
 use rnote_engine::ext::GdkRGBAExt;
 use rnote_engine::pens::PenStyle;
+use rnote_engine::pens::pensconfig::shaperconfig::ShaperStyle;
 use std::cell::{Cell, RefCell};
 use tracing::error;
 
@@ -21,6 +23,8 @@ mod imp {
     pub(crate) struct RnOverlays {
         pub(crate) progresspulses_active: Cell<usize>,
         pub(crate) progresspulse_id: RefCell<Option<glib::SourceId>>,
+        pub(crate) diagram_bar_pinned: Cell<bool>,
+        pub(crate) diagram_bar_updating: Cell<bool>,
 
         #[template_child]
         pub(crate) toolbar_overlay: TemplateChild<Overlay>,
@@ -30,6 +34,22 @@ mod imp {
         pub(crate) progressbar: TemplateChild<ProgressBar>,
         #[template_child]
         pub(crate) penpicker: TemplateChild<RnPenPicker>,
+        #[template_child]
+        pub(crate) diagram_bar: TemplateChild<gtk4::Box>,
+        #[template_child]
+        pub(crate) diagram_rounded_rect_btn: TemplateChild<gtk4::ToggleButton>,
+        #[template_child]
+        pub(crate) diagram_rect_btn: TemplateChild<gtk4::ToggleButton>,
+        #[template_child]
+        pub(crate) diagram_diamond_btn: TemplateChild<gtk4::ToggleButton>,
+        #[template_child]
+        pub(crate) diagram_ellipse_btn: TemplateChild<gtk4::ToggleButton>,
+        #[template_child]
+        pub(crate) diagram_arrow_btn: TemplateChild<gtk4::ToggleButton>,
+        #[template_child]
+        pub(crate) diagram_line_btn: TemplateChild<gtk4::ToggleButton>,
+        #[template_child]
+        pub(crate) diagram_rough_toggle: TemplateChild<gtk4::ToggleButton>,
         #[template_child]
         pub(crate) colorpicker: TemplateChild<RnColorPicker>,
         #[template_child]
@@ -91,6 +111,8 @@ mod imp {
                 .set_measure_overlay(&*self.colorpicker, true);
             self.toolbar_overlay
                 .set_measure_overlay(&*self.penpicker, true);
+            self.toolbar_overlay
+                .set_measure_overlay(&*self.diagram_bar, true);
             self.toolbar_overlay
                 .set_measure_overlay(&*self.sidebar_box, true);
             self.toolbar_overlay
@@ -192,6 +214,7 @@ impl RnOverlays {
         imp.penssidebar.get().tools_page().init(appwindow);
 
         self.setup_colorpicker(appwindow);
+        self.setup_diagram_bar(appwindow);
         self.setup_tabview(appwindow);
         self.setup_search(appwindow);
     }
@@ -697,5 +720,119 @@ impl RnOverlays {
             }
         ));
         search_entry.add_controller(key_controller);
+    }
+
+    fn diagram_shape_buttons(
+        &self,
+    ) -> [(gtk4::ToggleButton, ShapeBuilderType); 6] {
+        let imp = self.imp();
+        [
+            (
+                imp.diagram_rounded_rect_btn.get(),
+                ShapeBuilderType::RoundedRectangle,
+            ),
+            (imp.diagram_rect_btn.get(), ShapeBuilderType::Rectangle),
+            (imp.diagram_diamond_btn.get(), ShapeBuilderType::Diamond),
+            (imp.diagram_ellipse_btn.get(), ShapeBuilderType::Ellipse),
+            (imp.diagram_arrow_btn.get(), ShapeBuilderType::Arrow),
+            (imp.diagram_line_btn.get(), ShapeBuilderType::Line),
+        ]
+    }
+
+    fn setup_diagram_bar(&self, appwindow: &RnAppWindow) {
+        let imp = self.imp();
+
+        for (toggle, builder_type) in self.diagram_shape_buttons() {
+            toggle.connect_toggled(clone!(
+                #[weak(rename_to = overlays)]
+                self,
+                #[weak]
+                appwindow,
+                move |btn| {
+                    if overlays.imp().diagram_bar_updating.get() {
+                        return;
+                    }
+                    if !btn.is_active() {
+                        overlays.refresh_diagram_bar(&appwindow);
+                        return;
+                    }
+                    appwindow
+                        .engine_config()
+                        .write()
+                        .pens_config
+                        .shaper_config
+                        .builder_type = builder_type;
+                    if let Some(canvas) = appwindow.active_tab_canvas() {
+                        let mut wf = canvas.engine_mut().change_pen_style(PenStyle::Shaper);
+                        wf.refresh_ui = true;
+                        appwindow.handle_widget_flags(wf, &canvas);
+                    } else {
+                        overlays.refresh_diagram_bar(&appwindow);
+                    }
+                }
+            ));
+        }
+
+        imp.diagram_rough_toggle.connect_toggled(clone!(
+            #[weak(rename_to = overlays)]
+            self,
+            #[weak]
+            appwindow,
+            move |btn| {
+                if overlays.imp().diagram_bar_updating.get() {
+                    return;
+                }
+                let style = if btn.is_active() {
+                    ShaperStyle::Rough
+                } else {
+                    ShaperStyle::Smooth
+                };
+                appwindow
+                    .engine_config()
+                    .write()
+                    .pens_config
+                    .shaper_config
+                    .style = style;
+                if let Some(canvas) = appwindow.active_tab_canvas() {
+                    let mut wf = canvas.engine_mut().change_pen_style(PenStyle::Shaper);
+                    wf.refresh_ui = true;
+                    appwindow.handle_widget_flags(wf, &canvas);
+                } else {
+                    overlays.refresh_diagram_bar(&appwindow);
+                }
+            }
+        ));
+    }
+
+    pub(crate) fn refresh_diagram_bar(&self, appwindow: &RnAppWindow) {
+        let imp = self.imp();
+        let is_shaper = appwindow
+            .active_tab_canvas()
+            .is_some_and(|c| c.engine_ref().current_pen_style_w_override() == PenStyle::Shaper);
+        let show = is_shaper || imp.diagram_bar_pinned.get();
+        imp.diagram_bar.set_visible(show);
+
+        let shaper_config = appwindow
+            .engine_config()
+            .read()
+            .pens_config
+            .shaper_config
+            .clone();
+
+        imp.diagram_bar_updating.set(true);
+        let active_icon = shaper_config.builder_type.to_icon_name();
+        for (btn, builder_type) in self.diagram_shape_buttons() {
+            btn.set_active(is_shaper && builder_type.to_icon_name() == active_icon);
+        }
+        imp.diagram_rough_toggle
+            .set_active(matches!(shaper_config.style, ShaperStyle::Rough));
+        imp.diagram_bar_updating.set(false);
+    }
+
+    pub(crate) fn toggle_diagram_bar_pinned(&self, appwindow: &RnAppWindow) -> bool {
+        let pinned = !self.imp().diagram_bar_pinned.get();
+        self.imp().diagram_bar_pinned.set(pinned);
+        self.refresh_diagram_bar(appwindow);
+        pinned
     }
 }

@@ -2,12 +2,13 @@
 use super::RnCanvas;
 use gtk4::{Native, gdk, glib, graphene, prelude::*, subclass::prelude::*};
 use p2d::math::Vector2;
-use rnote_compose::penevent::{KeyboardKey, ModifierKey, PenEvent, PenState, ShortcutKey};
+use rnote_compose::builders::ShapeBuilderType;
+use rnote_compose::penevent::{KeyboardKey, ModifierKey, PenEvent, PenProgress, PenState, ShortcutKey};
 use rnote_compose::penpath::Element;
 use rnote_engine::WidgetFlags;
 use rnote_engine::ext::EventPropagationExt;
 use rnote_engine::ext::GraphenePointExt;
-use rnote_engine::pens::PenMode;
+use rnote_engine::pens::{PenMode, PenStyle};
 use rnote_engine::pens::penholder::BacklogPolicy;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -367,6 +368,61 @@ pub(crate) fn handle_key_controller_key_pressed(
     let keyboard_key = retrieve_keyboard_key(gdk_key);
     let modifier_keys = retrieve_modifier_keys(gdk_modifiers);
     let shortcut_key = retrieve_keyboard_shortcut_key(gdk_key, gdk_modifiers);
+
+    let has_command_modifiers = gdk_modifiers.intersects(
+        gdk::ModifierType::CONTROL_MASK
+            | gdk::ModifierType::ALT_MASK
+            | gdk::ModifierType::SUPER_MASK
+            | gdk::ModifierType::META_MASK,
+    );
+
+    if !has_command_modifiers && !canvas.engine_ref().penholder.is_handling_text_input() {
+        if matches!(
+            keyboard_key,
+            KeyboardKey::CarriageReturn | KeyboardKey::Linefeed
+        ) && canvas.engine_ref().current_pen_style_w_override() == PenStyle::Shaper
+        {
+            let (started, wf) = canvas.engine_mut().begin_edit_last_shaper_label();
+            if started {
+                canvas.emit_handle_widget_flags(wf);
+                return glib::Propagation::Stop;
+            }
+        }
+
+        if canvas.engine_ref().penholder.progress() != PenProgress::InProgress
+            && let Some(ch) = gdk_key.to_unicode()
+        {
+            let quick_target = match ch {
+                '1' => Some((PenStyle::Selector, None)),
+                '2' => Some((PenStyle::Shaper, Some(ShapeBuilderType::RoundedRectangle))),
+                '3' => Some((PenStyle::Shaper, Some(ShapeBuilderType::Diamond))),
+                '4' => Some((PenStyle::Shaper, Some(ShapeBuilderType::Ellipse))),
+                '5' => Some((PenStyle::Shaper, Some(ShapeBuilderType::Arrow))),
+                '6' => Some((PenStyle::Shaper, Some(ShapeBuilderType::Line))),
+                '7' => Some((PenStyle::Brush, None)),
+                '8' => Some((PenStyle::Typewriter, None)),
+                '9' => Some((PenStyle::Eraser, None)),
+                _ => None,
+            };
+
+            if let Some((pen_style, builder_type)) = quick_target {
+                if let Some(builder_type) = builder_type
+                    && let Some(appwindow) = canvas.root().and_downcast::<crate::RnAppWindow>()
+                {
+                    appwindow
+                        .engine_config()
+                        .write()
+                        .pens_config
+                        .shaper_config
+                        .builder_type = builder_type;
+                }
+                let mut wf = canvas.engine_mut().change_pen_style(pen_style);
+                wf.refresh_ui = true;
+                canvas.emit_handle_widget_flags(wf);
+                return glib::Propagation::Stop;
+            }
+        }
+    }
 
     let (propagation, widget_flags) = if let Some(shortcut_key) = shortcut_key {
         canvas

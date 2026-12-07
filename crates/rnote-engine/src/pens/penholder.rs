@@ -97,6 +97,7 @@ impl PenHolder {
     pub fn is_handling_text_input(&self) -> bool {
         match &self.current_pen {
             Pen::Typewriter(t) => t.is_handling_text_input(),
+            Pen::Selector(s) => s.is_handling_text_input(),
             _ => false,
         }
     }

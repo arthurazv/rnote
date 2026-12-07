@@ -805,6 +805,16 @@ impl StrokeStore {
                             words_with_pos.push((t.text.clone(), t_bounds));
                         }
                     }
+                    crate::strokes::Stroke::ShapeStroke(s) => {
+                        if let Some(ref label) = s.label
+                            && !label.text.trim().is_empty()
+                        {
+                            let s_bounds = s.bounds();
+                            if bounds.intersects(&s_bounds) {
+                                words_with_pos.push((label.text.clone(), s_bounds));
+                            }
+                        }
+                    }
                     crate::strokes::Stroke::BitmapImage(b) => {
                         for run in &b.text_runs {
                             let run_bounds = crate::textsearch::text_run_to_doc_bounds(
@@ -942,6 +952,7 @@ impl StrokeStore {
             rectangle: rnote_compose::shapes::Rectangle {
                 cuboid: p2d::shape::Cuboid::new(logical_size * 0.5),
                 affine,
+                corner_radius: 0.0,
             },
             text_runs: Vec::new(),
             pdf_source: None,

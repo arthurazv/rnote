@@ -1267,6 +1267,8 @@ impl RnAppWindow {
                         .set_visible_child_name("tools_page");
                 }
             }
+
+            self.overlays().refresh_diagram_bar(self);
         }
     }
 

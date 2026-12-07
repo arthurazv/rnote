@@ -2,6 +2,7 @@
 use super::PenBehaviour;
 use super::PenStyle;
 use crate::engine::{EngineView, EngineViewMut};
+use crate::store::StrokeKey;
 use crate::strokes::ShapeStroke;
 use crate::strokes::Stroke;
 use crate::{DrawableOnDoc, WidgetFlags};
@@ -11,8 +12,9 @@ use rnote_compose::Shape;
 use rnote_compose::builders::buildable::{Buildable, BuilderCreator, BuilderProgress};
 use rnote_compose::builders::{ArrowBuilder, GridBuilder, PolygonBuilder, PolylineBuilder};
 use rnote_compose::builders::{
-    CoordSystem2DBuilder, CoordSystem3DBuilder, CubBezBuilder, EllipseBuilder, FociEllipseBuilder,
-    LineBuilder, QuadBezBuilder, QuadrantCoordSystem2DBuilder, RectangleBuilder, ShapeBuilderType,
+    CoordSystem2DBuilder, CoordSystem3DBuilder, CubBezBuilder, DiamondBuilder, EllipseBuilder,
+    FociEllipseBuilder, LineBuilder, QuadBezBuilder, QuadrantCoordSystem2DBuilder,
+    RectangleBuilder, RoundedRectangleBuilder, ShapeBuilderType,
 };
 use rnote_compose::eventresult::{EventPropagation, EventResult};
 use rnote_compose::penevent::{KeyboardKey, ModifierKey, PenEvent, PenProgress};
@@ -30,13 +32,21 @@ enum ShaperState {
 #[derive(Debug)]
 pub struct Shaper {
     state: ShaperState,
+    last_created_shape_key: Option<StrokeKey>,
 }
 
 impl Default for Shaper {
     fn default() -> Self {
         Self {
             state: ShaperState::Idle,
+            last_created_shape_key: None,
         }
+    }
+}
+
+impl Shaper {
+    pub fn last_created_shape_key(&self) -> Option<StrokeKey> {
+        self.last_created_shape_key
     }
 }
 
@@ -76,6 +86,7 @@ impl PenBehaviour for Shaper {
                     .document
                     .snap_position(element.pos, engine_view.config);
 
+                self.last_created_shape_key = None;
                 self.state = ShaperState::BuildShape {
                     builder: new_builder(
                         engine_view.config.pens_config.shaper_config.builder_type,
@@ -177,11 +188,20 @@ impl PenBehaviour for Shaper {
                             .gen_style_for_current_options();
 
                         let shapes_emitted = !shapes.is_empty();
+                        let mut inserted_single_closed_shape = None;
+                        let count = shapes.len();
                         for shape in shapes {
+                            let is_closed_labelable = matches!(
+                                shape,
+                                Shape::Rectangle(_) | Shape::Ellipse(_) | Shape::Polygon(_)
+                            );
                             let key = engine_view.store.insert_stroke(
                                 Stroke::ShapeStroke(ShapeStroke::new(shape, style.clone())),
                                 None,
                             );
+                            if count == 1 && is_closed_labelable {
+                                inserted_single_closed_shape = Some(key);
+                            }
                             style.advance_seed();
                             engine_view.store.regenerate_rendering_for_stroke(
                                 key,
@@ -190,6 +210,7 @@ impl PenBehaviour for Shaper {
                             );
                         }
 
+                        self.last_created_shape_key = inserted_single_closed_shape;
                         self.state = ShaperState::Idle;
 
                         if shapes_emitted {
@@ -276,6 +297,8 @@ fn new_builder(
         ShapeBuilderType::Arrow => Box::new(ArrowBuilder::start(element, now)),
         ShapeBuilderType::Line => Box::new(LineBuilder::start(element, now)),
         ShapeBuilderType::Rectangle => Box::new(RectangleBuilder::start(element, now)),
+        ShapeBuilderType::RoundedRectangle => Box::new(RoundedRectangleBuilder::start(element, now)),
+        ShapeBuilderType::Diamond => Box::new(DiamondBuilder::start(element, now)),
         ShapeBuilderType::Grid => Box::new(GridBuilder::start(element, now)),
         ShapeBuilderType::CoordSystem2D => Box::new(CoordSystem2DBuilder::start(element, now)),
         ShapeBuilderType::CoordSystem3D => Box::new(CoordSystem3DBuilder::start(element, now)),

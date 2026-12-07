@@ -5,6 +5,7 @@ pub mod buildable;
 mod coordsystem2dbuilder;
 mod coordsystem3dbuilder;
 mod cubbezbuilder;
+mod diamondbuilder;
 mod ellipsebuilder;
 mod fociellipsebuilder;
 mod gridbuilder;
@@ -17,12 +18,14 @@ mod polylinebuilder;
 mod quadbezbuilder;
 mod quadrantcoordsystem2dbuilder;
 mod rectanglebuilder;
+mod roundedrectanglebuilder;
 
 // Re-exports
 pub use arrowbuilder::ArrowBuilder;
 pub use coordsystem2dbuilder::CoordSystem2DBuilder;
 pub use coordsystem3dbuilder::CoordSystem3DBuilder;
 pub use cubbezbuilder::CubBezBuilder;
+pub use diamondbuilder::DiamondBuilder;
 pub use ellipsebuilder::EllipseBuilder;
 pub use fociellipsebuilder::FociEllipseBuilder;
 pub use gridbuilder::GridBuilder;
@@ -35,6 +38,7 @@ pub use polylinebuilder::PolylineBuilder;
 pub use quadbezbuilder::QuadBezBuilder;
 pub use quadrantcoordsystem2dbuilder::QuadrantCoordSystem2DBuilder;
 pub use rectanglebuilder::RectangleBuilder;
+pub use roundedrectanglebuilder::RoundedRectangleBuilder;
 
 // Imports
 use anyhow::Context;
@@ -93,6 +97,12 @@ pub enum ShapeBuilderType {
     /// A polygon builder
     #[serde(rename = "polygon")]
     Polygon,
+    /// A rounded rectangle builder (Excalidraw-style)
+    #[serde(rename = "rounded_rectangle")]
+    RoundedRectangle,
+    /// A diamond (rhombus) builder (Excalidraw-style)
+    #[serde(rename = "diamond")]
+    Diamond,
 }
 
 impl ShapeBuilderType {
@@ -102,6 +112,8 @@ impl ShapeBuilderType {
             "shapebuilder-arrow-symbolic" => Some(Self::Arrow),
             "shapebuilder-line-symbolic" => Some(Self::Line),
             "shapebuilder-rectangle-symbolic" => Some(Self::Rectangle),
+            "shapebuilder-roundedrectangle-symbolic" => Some(Self::RoundedRectangle),
+            "shapebuilder-diamond-symbolic" => Some(Self::Diamond),
             "shapebuilder-grid-symbolic" => Some(Self::Grid),
             "shapebuilder-coordsystem2d-symbolic" => Some(Self::CoordSystem2D),
             "shapebuilder-coordsystem3d-symbolic" => Some(Self::CoordSystem3D),
@@ -122,6 +134,8 @@ impl ShapeBuilderType {
             Self::Arrow => String::from("shapebuilder-arrow-symbolic"),
             Self::Line => String::from("shapebuilder-line-symbolic"),
             Self::Rectangle => String::from("shapebuilder-rectangle-symbolic"),
+            Self::RoundedRectangle => String::from("shapebuilder-roundedrectangle-symbolic"),
+            Self::Diamond => String::from("shapebuilder-diamond-symbolic"),
             Self::Grid => String::from("shapebuilder-grid-symbolic"),
             Self::CoordSystem2D => String::from("shapebuilder-coordsystem2d-symbolic"),
             Self::CoordSystem3D => String::from("shapebuilder-coordsystem3d-symbolic"),

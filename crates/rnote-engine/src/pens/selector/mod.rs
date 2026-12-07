@@ -16,11 +16,12 @@ use kurbo::Shape;
 use p2d::bounding_volume::{Aabb, BoundingSphere, BoundingVolume};
 use p2d::math::Vector2;
 use p2d::query::PointQuery;
-use piet::RenderContext;
+use piet::{RenderContext, TextLayout};
 use rnote_compose::EventResult;
 use rnote_compose::ext::{AabbExt, Vector2Ext};
 use rnote_compose::penevent::{PenEvent, PenProgress, PenState};
 use rnote_compose::penpath::Element;
+use rnote_compose::shapes::Shapeable;
 use rnote_compose::style::indicators;
 use rnote_compose::{Color, color};
 use std::time::Instant;
@@ -84,6 +85,9 @@ pub(super) enum SelectorState {
         selection: Vec<StrokeKey>,
         selection_bounds: Aabb,
     },
+    EditShapeLabel {
+        stroke_key: StrokeKey,
+    },
 }
 
 impl Default for SelectorState {
@@ -129,6 +133,21 @@ impl PenBehaviour for Selector {
         ) {
             widget_flags.redraw = true;
             return widget_flags;
+        }
+
+        if let SelectorState::EditShapeLabel { stroke_key } = self.state {
+            let exists = engine_view.store.get_stroke_ref(stroke_key).is_some()
+                && !engine_view.store.trashed(stroke_key).unwrap_or(true);
+            if exists {
+                widget_flags.enable_text_input = Some(true);
+                widget_flags.redraw = true;
+                return widget_flags;
+            } else {
+                self.state = SelectorState::Idle;
+                widget_flags.enable_text_input = Some(false);
+                widget_flags.redraw = true;
+                return widget_flags;
+            }
         }
 
         let selection = engine_view.store.selection_keys_as_rendered();
@@ -410,6 +429,10 @@ impl DrawableOnDoc for Selector {
             SelectorState::ModifySelection {
                 selection_bounds, ..
             } => Some(selection_bounds.extend_by(Self::RESIZE_NODE_SIZE / total_zoom)),
+            SelectorState::EditShapeLabel { stroke_key } => engine_view
+                .store
+                .get_stroke_ref(*stroke_key)
+                .map(|s| s.bounds().loosened(10.0 / total_zoom)),
         }
     }
 
@@ -664,6 +687,53 @@ impl DrawableOnDoc for Selector {
                     _ => {}
                 }
             }
+            SelectorState::EditShapeLabel { stroke_key } => {
+                if let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+                    engine_view.store.get_stroke_ref(*stroke_key)
+                {
+                    let focus_bounds = shapestroke.shape.bounds().loosened(4.0 / total_zoom);
+                    let focus_rect = focus_bounds.to_kurbo_rect().to_rounded_rect(6.0 / total_zoom);
+                    cx.stroke(
+                        focus_rect,
+                        &color::GNOME_BLUES[3].with_a8(220),
+                        2.0 / total_zoom,
+                    );
+
+                    let caret_line = if let Some(ref label) = shapestroke.label
+                        && !label.text.is_empty()
+                        && let Some((layout, origin)) =
+                            shapestroke.build_label_layout(cx.text(), label)
+                    {
+                        let hit = layout.hit_test_text_position(label.text.len());
+                        let x = origin.x + hit.point.x;
+                        let lines: Vec<piet::LineMetric> = (0..layout.line_count())
+                            .filter_map(|i| layout.line_metric(i))
+                            .collect();
+                        let line_idx = piet::util::line_number_for_position(&lines, label.text.len());
+                        let (y0, y1) = if let Some(lm) = lines.get(line_idx) {
+                            (origin.y + lm.y_offset, origin.y + lm.y_offset + lm.height)
+                        } else {
+                            (origin.y, origin.y + label.font_size)
+                        };
+                        kurbo::Line::new((x, y0), (x, y1))
+                    } else {
+                        let (center, _) = shapestroke.label_layout_origin_and_size();
+                        let half_h = shapestroke
+                            .label
+                            .as_ref()
+                            .map(|l| l.font_size)
+                            .unwrap_or(24.0)
+                            * 0.55;
+                        kurbo::Line::new((center[0], center[1] - half_h), (center[0], center[1] + half_h))
+                    };
+
+                    cx.stroke(
+                        caret_line,
+                        &color::GNOME_BLUES[4],
+                        2.0 / total_zoom,
+                    );
+                }
+            }
         }
 
         cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
@@ -672,6 +742,36 @@ impl DrawableOnDoc for Selector {
 }
 
 impl Selector {
+    pub fn is_handling_text_input(&self) -> bool {
+        matches!(self.state, SelectorState::EditShapeLabel { .. })
+    }
+
+    pub fn begin_edit_shape_label(
+        &mut self,
+        stroke_key: StrokeKey,
+        engine_view: &mut EngineViewMut,
+    ) -> WidgetFlags {
+        let mut widget_flags = WidgetFlags::default();
+        let selection = engine_view.store.selection_keys_as_rendered();
+        if !selection.is_empty() {
+            engine_view.store.set_selected_keys(&selection, false);
+            widget_flags.store_modified = true;
+        }
+        if let Some(crate::strokes::Stroke::ShapeStroke(shapestroke)) =
+            engine_view.store.get_stroke_mut(stroke_key)
+        {
+            if shapestroke.label.is_none() {
+                shapestroke.label = Some(crate::strokes::ShapeStroke::default_label_for_style(
+                    &shapestroke.style,
+                ));
+            }
+            self.state = SelectorState::EditShapeLabel { stroke_key };
+            widget_flags.enable_text_input = Some(true);
+            widget_flags.redraw = true;
+        }
+        widget_flags
+    }
+
     /// The threshold where above it the translation is applied. In surface coordinates.
     const TRANSLATE_OFFSET_THRESHOLD: f64 = 1.414;
     /// The threshold angle (in radians) where above it the rotation is applied.

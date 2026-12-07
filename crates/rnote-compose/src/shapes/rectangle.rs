@@ -1,13 +1,18 @@
 // Imports
 use super::Line;
 use crate::Transformable;
-use crate::ext::{AabbExt, DAffine2Ext, Vector2Ext};
+use crate::ext::{AabbExt, DAffine2Ext};
 use crate::shapes::Shapeable;
+use kurbo::Shape as KurboShape;
 use p2d::bounding_volume::Aabb;
 use p2d::glamx::DAffine2;
 use p2d::math::Vector2;
 use p2d::shape::Cuboid;
 use serde::{Deserialize, Serialize};
+
+fn is_zero_corner_radius(r: &f64) -> bool {
+    *r <= 0.0
+}
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(default, rename = "rectangle")]
@@ -16,13 +21,20 @@ pub struct Rectangle {
     #[serde(rename = "cuboid", with = "crate::serialize::p2d_cuboid_dp3")]
     /// The cuboid, specifies the extents.
     pub cuboid: Cuboid,
-    /// The affine transform of the center of the ellipse.
+    /// The affine transform of the center of the rectangle.
     #[serde(
         rename = "affine",
         alias = "transform",
         with = "crate::serialize::glam_daffine2_f64_dp3"
     )]
     pub affine: DAffine2,
+    /// Optional corner radius for Excalidraw-style rounded rectangles (0.0 for sharp corners).
+    #[serde(
+        default,
+        skip_serializing_if = "is_zero_corner_radius",
+        rename = "corner_radius"
+    )]
+    pub corner_radius: f64,
 }
 
 impl Default for Rectangle {
@@ -30,6 +42,7 @@ impl Default for Rectangle {
         Self {
             cuboid: Cuboid::new(Vector2::ZERO),
             affine: DAffine2::IDENTITY,
+            corner_radius: 0.0,
         }
     }
 }
@@ -47,30 +60,7 @@ impl Shapeable for Rectangle {
     }
 
     fn outline_path(&self) -> kurbo::BezPath {
-        let tl = self.affine.transform_point2(Vector2::new(
-            -self.cuboid.half_extents[0],
-            -self.cuboid.half_extents[1],
-        ));
-        let tr = self.affine.transform_point2(Vector2::new(
-            self.cuboid.half_extents[0],
-            -self.cuboid.half_extents[1],
-        ));
-        let bl = self.affine.transform_point2(Vector2::new(
-            -self.cuboid.half_extents[0],
-            self.cuboid.half_extents[1],
-        ));
-        let br = self.affine.transform_point2(Vector2::new(
-            self.cuboid.half_extents[0],
-            self.cuboid.half_extents[1],
-        ));
-
-        kurbo::BezPath::from_vec(vec![
-            kurbo::PathEl::MoveTo(tl.to_kurbo_point()),
-            kurbo::PathEl::LineTo(tr.to_kurbo_point()),
-            kurbo::PathEl::LineTo(br.to_kurbo_point()),
-            kurbo::PathEl::LineTo(bl.to_kurbo_point()),
-            kurbo::PathEl::ClosePath,
-        ])
+        self.affine.to_kurbo() * self.local_outline_path()
     }
 }
 
@@ -89,22 +79,53 @@ impl Transformable for Rectangle {
 }
 
 impl Rectangle {
+    /// Outline path in local (untransformed, centered) coordinates.
+    pub fn local_outline_path(&self) -> kurbo::BezPath {
+        let hx = self.cuboid.half_extents[0].abs();
+        let hy = self.cuboid.half_extents[1].abs();
+        let clamped_r = self.corner_radius.clamp(0.0, hx.min(hy) * 0.45);
+        if clamped_r > 0.5 {
+            kurbo::RoundedRect::new(-hx, -hy, hx, hy, clamped_r).to_path(0.25)
+        } else {
+            kurbo::BezPath::from_vec(vec![
+                kurbo::PathEl::MoveTo(kurbo::Point::new(-hx, -hy)),
+                kurbo::PathEl::LineTo(kurbo::Point::new(hx, -hy)),
+                kurbo::PathEl::LineTo(kurbo::Point::new(hx, hy)),
+                kurbo::PathEl::LineTo(kurbo::Point::new(-hx, hy)),
+                kurbo::PathEl::ClosePath,
+            ])
+        }
+    }
+
     /// Construct from center and half extents
     pub fn from_half_extents(center: Vector2, half_extents: Vector2) -> Self {
         let cuboid = Cuboid::new(half_extents);
         let affine = DAffine2::from_translation(center);
 
-        Self { cuboid, affine }
+        Self {
+            cuboid,
+            affine,
+            corner_radius: 0.0,
+        }
     }
 
     /// Construct from corners across from each other.
     pub fn from_corners(first: Vector2, second: Vector2) -> Self {
+        Self::from_corners_rounded(first, second, 0.0)
+    }
+
+    /// Construct from corners across from each other with rounded corners.
+    pub fn from_corners_rounded(first: Vector2, second: Vector2, corner_radius: f64) -> Self {
         let half_extents = (second - first).abs() * 0.5;
         let center = first + (second - first) * 0.5;
         let cuboid = Cuboid::new(half_extents);
         let affine = DAffine2::from_translation(center);
 
-        Self { cuboid, affine }
+        Self {
+            cuboid,
+            affine,
+            corner_radius: corner_radius.max(0.0),
+        }
     }
 
     /// Construct from bounds.
@@ -113,7 +134,11 @@ impl Rectangle {
         let cuboid = Cuboid::new(bounds.half_extents());
         let affine = DAffine2::from_translation(bounds.center());
 
-        Self { cuboid, affine }
+        Self {
+            cuboid,
+            affine,
+            corner_radius: 0.0,
+        }
     }
 
     /// The outlines of the rect.

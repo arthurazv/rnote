@@ -180,6 +180,7 @@ impl VectorImage {
                 Rectangle {
                     cuboid: p2d::shape::Cuboid::new(intrinsic_size * 0.5),
                     affine,
+                    corner_radius: 0.0,
                 }
             }
             ImageSizeOption::ImposeSize(given_size) => {
@@ -188,6 +189,7 @@ impl VectorImage {
                 Rectangle {
                     cuboid: p2d::shape::Cuboid::new(given_size * 0.5),
                     affine,
+                    corner_radius: 0.0,
                 }
             }
             ImageSizeOption::ResizeImage(resize_struct) => {
@@ -197,6 +199,7 @@ impl VectorImage {
                 Rectangle {
                     cuboid: p2d::shape::Cuboid::new(intrinsic_size * resize_ratio * 0.5),
                     affine,
+                    corner_radius: 0.0,
                 }
             }
         };

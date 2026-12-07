@@ -2932,3 +2932,37 @@ msgstr "Ferramentas Separadas desativadas: Caneta e Trackpad/Mouse compartilham 
 msgid "Separate Pen & Trackpad Tools"
 msgstr "Ferramentas Separadas: Caneta e Trackpad"
 
+msgid "Rounded Rectangle"
+msgstr "Retângulo Arredondado"
+
+msgid "Diamond"
+msgstr "Losango"
+
+msgid "Rounded Rectangle (2)"
+msgstr "Retângulo Arredondado (2)"
+
+msgid "Diamond (3)"
+msgstr "Losango (3)"
+
+msgid "Ellipse (4)"
+msgstr "Elipse (4)"
+
+msgid "Arrow (5)"
+msgstr "Seta (5)"
+
+msgid "Line (6)"
+msgstr "Linha (6)"
+
+msgid "Toggle Rough / Excalidraw Hand-drawn Style"
+msgstr "Alternar estilo Esboço / Excalidraw desenhado à mão"
+
+msgid "Diagram Shapes Bar (Excalidraw)"
+msgstr "Barra de Formas de Diagrama (Excalidraw)"
+
+msgid "Diagram Shapes Bar pinned"
+msgstr "Barra de Formas de Diagrama fixada"
+
+msgid "Diagram Shapes Bar auto-hide (visible when Shaper is active)"
+msgstr "Barra de Formas de Diagrama automática (visível ao usar Formas)"
+
+

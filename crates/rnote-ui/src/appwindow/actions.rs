@@ -189,6 +189,8 @@ impl RnAppWindow {
         self.add_action(&action_drawing_pad_pressed_button_3);
         let action_pen_mouse_split = gio::SimpleAction::new("pen-mouse-split", None);
         self.add_action(&action_pen_mouse_split);
+        let action_toggle_diagram_bar = gio::SimpleAction::new("toggle-diagram-bar", None);
+        self.add_action(&action_toggle_diagram_bar);
 
         // Property Actions
         let action_righthanded = gio::PropertyAction::new("righthanded", self, "righthanded");
@@ -1534,6 +1536,21 @@ impl RnAppWindow {
             }
         ));
 
+        // Diagram Quick Shapes Bar (Excalidraw mode)
+        action_toggle_diagram_bar.connect_activate(clone!(
+            #[weak(rename_to=appwindow)]
+            self,
+            move |_, _| {
+                let pinned = appwindow.overlays().toggle_diagram_bar_pinned(&appwindow);
+                let msg = if pinned {
+                    gettext("Diagram Shapes Bar pinned")
+                } else {
+                    gettext("Diagram Shapes Bar auto-hide (visible when Shaper is active)")
+                };
+                appwindow.dispatch_clipboard_toast(&msg, Some(std::time::Duration::from_secs(2)));
+            }
+        ));
+
         // Clipboard cut
         action_clipboard_cut.connect_activate(clone!(#[weak(rename_to=appwindow)] self, move |_, _| {
             glib::spawn_future_local(clone!(#[weak] appwindow, async move {
@@ -1676,6 +1693,10 @@ impl RnAppWindow {
             app.set_accels_for_action("win.pen-style::selector", &["<Meta>5", "<Primary>5", "<Ctrl>5", "<Ctrl>KP_5"]);
             app.set_accels_for_action("win.pen-style::tools", &["<Meta>6", "<Primary>6", "<Ctrl>6", "<Ctrl>KP_6"]);
             app.set_accels_for_action("win.pen-mouse-split", &["<Meta><Alt>s", "<Primary><Alt>s"]);
+            app.set_accels_for_action(
+                "win.toggle-diagram-bar",
+                &["<Meta><Shift>d", "<Primary><Shift>d", "<Ctrl><Shift>d"],
+            );
             (1..=9).for_each(|i| {
                 app.set_accels_for_action(
                     &format!("win.set-color-{i}"),
@@ -1744,6 +1765,10 @@ impl RnAppWindow {
             app.set_accels_for_action("win.pen-style::selector", &["<Primary>5", "<Ctrl>5", "<Ctrl>KP_5"]);
             app.set_accels_for_action("win.pen-style::tools", &["<Primary>6", "<Ctrl>6", "<Ctrl>KP_6"]);
             app.set_accels_for_action("win.pen-mouse-split", &["<Primary><Alt>s", "<Ctrl><Alt>s"]);
+            app.set_accels_for_action(
+                "win.toggle-diagram-bar",
+                &["<Primary><Shift>d", "<Ctrl><Shift>d"],
+            );
             (1..=9).for_each(|i| {
                 app.set_accels_for_action(
                     &format!("win.set-color-{i}"),

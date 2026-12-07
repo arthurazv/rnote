@@ -86,6 +86,10 @@ impl RectangleBuilder {
         let half_extents = (self.current - self.start) * 0.5;
         let cuboid = Cuboid::new(half_extents);
 
-        Rectangle { cuboid, affine }
+        Rectangle {
+            cuboid,
+            affine,
+            corner_radius: 0.0,
+        }
     }
 }

@@ -425,6 +425,7 @@ impl Stroke {
         let rectangle = Rectangle {
             cuboid: p2d::shape::Cuboid::new(bounds.half_extents()),
             affine: DAffine2::from_translation(bounds.center()),
+            corner_radius: 0.0,
         };
         let image = Image::try_from_encoded_bytes(&bytes)?;
 

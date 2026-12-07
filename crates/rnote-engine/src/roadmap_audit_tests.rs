@@ -488,6 +488,7 @@ mod tests {
         let rect = rnote_compose::shapes::Rectangle {
             cuboid: p2d::shape::Cuboid::new(Vector2::new(300.0, 400.0)),
             affine: transform,
+            corner_radius: 0.0,
         };
         let doc_image = crate::strokes::BitmapImage {
             image: img,

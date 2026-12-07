@@ -3,13 +3,42 @@ use super::Content;
 use crate::{Drawable, strokes::content};
 use p2d::bounding_volume::{Aabb, BoundingVolume};
 use p2d::math::Vector2;
-use rnote_compose::Style;
+use piet::{FontFamily, Text, TextAlignment, TextLayout, TextLayoutBuilder};
 use rnote_compose::Transformable;
 use rnote_compose::ext::AabbExt;
 use rnote_compose::shapes::Shape;
 use rnote_compose::shapes::Shapeable;
 use rnote_compose::style::Composer;
+use rnote_compose::{Color, Style};
 use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename = "shape_label")]
+pub struct ShapeLabel {
+    #[serde(rename = "text")]
+    pub text: String,
+    #[serde(rename = "font_family")]
+    pub font_family: String,
+    #[serde(rename = "font_size", with = "rnote_compose::serialize::f64_dp3")]
+    pub font_size: f64,
+    #[serde(rename = "color")]
+    pub color: Color,
+}
+
+impl Default for ShapeLabel {
+    fn default() -> Self {
+        Self {
+            text: String::new(),
+            font_family: if cfg!(target_os = "macos") {
+                String::from("Noteworthy")
+            } else {
+                String::from("Sans")
+            },
+            font_size: 24.0,
+            color: Color::BLACK,
+        }
+    }
+}
 
 #[derive(Default, Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename = "shapestroke")]
@@ -18,6 +47,8 @@ pub struct ShapeStroke {
     pub shape: Shape,
     #[serde(rename = "style")]
     pub style: Style,
+    #[serde(default, skip_serializing_if = "Option::is_none", rename = "label")]
+    pub label: Option<ShapeLabel>,
     #[serde(skip)]
     // since the shape can have many hitboxes, we store them and update them when the stroke geometry changes
     hitboxes: Vec<Aabb>,
@@ -62,6 +93,12 @@ impl Drawable for ShapeStroke {
 
         self.shape.draw_composed(cx, &self.style);
 
+        if let Some(ref label) = self.label
+            && !label.text.is_empty()
+        {
+            self.draw_label(cx, label);
+        }
+
         cx.restore().map_err(|e| anyhow::anyhow!("{e:?}"))?;
         Ok(())
     }
@@ -98,6 +135,10 @@ impl Transformable for ShapeStroke {
         let scale_scalar = (scale[0] * scale[1]).sqrt();
         self.style
             .set_stroke_width(self.style.stroke_width() * scale_scalar);
+        if let Some(ref mut label) = self.label {
+            let clamped_scale = scale_scalar.clamp(0.1, 10.0);
+            label.font_size = (label.font_size * clamped_scale).clamp(8.0, 144.0);
+        }
     }
 }
 
@@ -106,11 +147,67 @@ impl ShapeStroke {
         let mut shapestroke = Self {
             shape,
             style,
+            label: None,
             hitboxes: vec![],
         };
         shapestroke.update_geometry();
 
         shapestroke
+    }
+
+    pub fn default_label_for_style(style: &Style) -> ShapeLabel {
+        let color = style
+            .stroke_color()
+            .filter(|c| c.a > 0.0)
+            .unwrap_or(Color::BLACK);
+        let font_family = match style {
+            Style::Rough(_) if cfg!(target_os = "macos") => String::from("Noteworthy"),
+            _ => String::from("Sans"),
+        };
+        ShapeLabel {
+            text: String::new(),
+            font_family,
+            font_size: 24.0,
+            color,
+        }
+    }
+
+    pub fn label_layout_origin_and_size(&self) -> (Vector2, f64) {
+        let shape_bounds = self.shape.bounds();
+        let center = shape_bounds.center();
+        let inner_width = (shape_bounds.extents()[0] - 20.0).max(24.0);
+        (center, inner_width)
+    }
+
+    pub fn build_label_layout<T: Text>(
+        &self,
+        text_engine: &mut T,
+        label: &ShapeLabel,
+    ) -> Option<(T::TextLayout, kurbo::Point)> {
+        let (center, inner_width) = self.label_layout_origin_and_size();
+        let font_family = text_engine
+            .font_family(&label.font_family)
+            .unwrap_or(FontFamily::SANS_SERIF);
+        let layout = text_engine
+            .new_text_layout(label.text.clone())
+            .font(font_family, label.font_size)
+            .text_color(piet::Color::from(label.color))
+            .alignment(TextAlignment::Center)
+            .max_width(inner_width)
+            .build()
+            .ok()?;
+        let layout_size = layout.size();
+        let origin = kurbo::Point::new(
+            center[0] - inner_width * 0.5,
+            center[1] - layout_size.height * 0.5,
+        );
+        Some((layout, origin))
+    }
+
+    fn draw_label<R: piet::RenderContext>(&self, cx: &mut R, label: &ShapeLabel) {
+        if let Some((layout, origin)) = self.build_label_layout(cx.text(), label) {
+            cx.draw_text(&layout, origin);
+        }
     }
 
     fn gen_hitboxes_int(&self) -> Vec<Aabb> {

@@ -37,6 +37,92 @@
           </object>
         </child>
         <child type="overlay">
+          <object class="GtkBox" id="diagram_bar">
+            <property name="orientation">horizontal</property>
+            <property name="spacing">4</property>
+            <property name="hexpand">false</property>
+            <property name="vexpand">false</property>
+            <property name="halign">center</property>
+            <property name="valign">end</property>
+            <property name="margin-top">6</property>
+            <property name="margin-bottom">74</property>
+            <property name="margin-start">6</property>
+            <property name="margin-end">6</property>
+            <property name="visible">false</property>
+            <style>
+              <class name="overlay_toolbar" />
+            </style>
+            <child>
+              <object class="GtkToggleButton" id="diagram_rounded_rect_btn">
+                <property name="icon-name">shapebuilder-roundedrectangle-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Rounded Rectangle (2)</property>
+                <style>
+                  <class name="flat" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="diagram_rect_btn">
+                <property name="icon-name">shapebuilder-rectangle-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Rectangle</property>
+                <style>
+                  <class name="flat" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="diagram_diamond_btn">
+                <property name="icon-name">shapebuilder-diamond-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Diamond (3)</property>
+                <style>
+                  <class name="flat" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="diagram_ellipse_btn">
+                <property name="icon-name">shapebuilder-ellipse-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Ellipse (4)</property>
+                <style>
+                  <class name="flat" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="diagram_arrow_btn">
+                <property name="icon-name">shapebuilder-arrow-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Arrow (5)</property>
+                <style>
+                  <class name="flat" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="diagram_line_btn">
+                <property name="icon-name">shapebuilder-line-symbolic</property>
+                <property name="tooltip-text" translatable="yes">Line (6)</property>
+                <style>
+                  <class name="flat" />
+                </style>
+              </object>
+            </child>
+            <child>
+              <object class="GtkSeparator">
+                <property name="orientation">vertical</property>
+              </object>
+            </child>
+            <child>
+              <object class="GtkToggleButton" id="diagram_rough_toggle">
+                <property name="label" translatable="yes">Rough</property>
+                <property name="tooltip-text" translatable="yes">Toggle Rough / Excalidraw Hand-drawn Style</property>
+                <style>
+                  <class name="flat" />
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child type="overlay">
           <object class="RnColorPicker" id="colorpicker">
             <property name="hexpand">false</property>
             <property name="vexpand">false</property>

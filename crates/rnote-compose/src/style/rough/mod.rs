@@ -118,15 +118,14 @@ impl Composer<RoughOptions> for Rectangle {
     fn draw_composed(&self, cx: &mut impl piet::RenderContext, options: &RoughOptions) {
         cx.save().unwrap();
 
-        let top_left = -self.cuboid.half_extents;
-        let size = self.cuboid.half_extents * 2.0;
-
-        let drawable = rough_piet::KurboGenerator::new(generate_roughr_options(options)).rectangle(
-            top_left[0],
-            top_left[1],
-            size[0],
-            size[1],
-        );
+        let generator = rough_piet::KurboGenerator::new(generate_roughr_options(options));
+        let drawable = if self.corner_radius > 0.5 {
+            generator.bez_path::<f64>(self.local_outline_path())
+        } else {
+            let top_left = -self.cuboid.half_extents;
+            let size = self.cuboid.half_extents * 2.0;
+            generator.rectangle(top_left[0], top_left[1], size[0], size[1])
+        };
 
         cx.transform(self.affine.to_kurbo());
         drawable.draw(cx);

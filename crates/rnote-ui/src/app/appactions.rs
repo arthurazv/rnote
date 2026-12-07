@@ -163,6 +163,10 @@ impl RnApp {
             Some("Separate Pen & Trackpad Tools"),
             Some("win.pen-mouse-split"),
         );
+        tools_menu.append(
+            Some("Diagram Shapes Bar (Excalidraw)"),
+            Some("win.toggle-diagram-bar"),
+        );
         menubar.append_submenu(Some("Tools"), &tools_menu);
 
         // Window Menu (macOS native special submenu)

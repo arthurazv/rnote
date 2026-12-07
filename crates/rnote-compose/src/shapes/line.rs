@@ -74,6 +74,7 @@ impl Line {
         Rectangle {
             cuboid: p2d::shape::Cuboid::new(Vector2::new(magn * 0.5, width * 0.5)),
             affine: DAffine2::from_angle_translation(angle, self.start + vec * 0.5),
+            corner_radius: 0.0,
         }
     }
 

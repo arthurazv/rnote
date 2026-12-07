@@ -657,4 +657,186 @@ mod tests {
         );
         assert_eq!(engine.store.stroke_keys_as_rendered().len(), 1);
     }
+
+    #[test]
+    fn test_rounded_rectangle_and_diamond_builders_and_rough_render() {
+        use crate::strokes::ShapeStroke;
+        use rnote_compose::Constraints;
+        use rnote_compose::builders::buildable::{Buildable, BuilderCreator, BuilderProgress};
+        use rnote_compose::builders::{DiamondBuilder, RoundedRectangleBuilder};
+        use rnote_compose::penevent::PenEvent;
+        use rnote_compose::penpath::Element;
+        use rnote_compose::shapes::Shapeable;
+        use rnote_compose::style::Style;
+        use rnote_compose::style::rough::RoughOptions;
+        use rnote_compose::style::smooth::SmoothOptions;
+        use std::collections::HashSet;
+        use std::time::{Duration, Instant};
+
+        let t0 = Instant::now();
+        let mut rr = RoundedRectangleBuilder::start(Element::new(Vector2::new(0.0, 0.0), 0.5), t0);
+        let _ = rr.handle_event(
+            PenEvent::Down {
+                element: Element::new(Vector2::new(160.0, 80.0), 0.5),
+                modifier_keys: HashSet::new(),
+            },
+            t0 + Duration::from_millis(20),
+            Constraints::default(),
+        );
+        let up_res = rr.handle_event(
+            PenEvent::Up {
+                element: Element::new(Vector2::new(160.0, 80.0), 0.0),
+                modifier_keys: HashSet::new(),
+            },
+            t0 + Duration::from_millis(40),
+            Constraints::default(),
+        );
+        let BuilderProgress::Finished(rr_shapes) = up_res.progress else {
+            panic!("Expected RoundedRectangleBuilder to emit a shape");
+        };
+        let Some(Shape::Rectangle(rect)) = rr_shapes.first() else {
+            panic!("Expected Shape::Rectangle, got {rr_shapes:?}");
+        };
+        assert!(rect.corner_radius > 0.0);
+
+        let mut dm = DiamondBuilder::start(Element::new(Vector2::new(10.0, 10.0), 0.5), t0);
+        let _ = dm.handle_event(
+            PenEvent::Down {
+                element: Element::new(Vector2::new(110.0, 90.0), 0.5),
+                modifier_keys: HashSet::new(),
+            },
+            t0 + Duration::from_millis(20),
+            Constraints::default(),
+        );
+        let dm_res = dm.handle_event(
+            PenEvent::Up {
+                element: Element::new(Vector2::new(110.0, 90.0), 0.0),
+                modifier_keys: HashSet::new(),
+            },
+            t0 + Duration::from_millis(40),
+            Constraints::default(),
+        );
+        let BuilderProgress::Finished(dm_shapes) = dm_res.progress else {
+            panic!("Expected DiamondBuilder to emit a shape");
+        };
+        let Some(Shape::Polygon(poly)) = dm_shapes.first() else {
+            panic!("Expected Shape::Polygon for diamond, got {dm_shapes:?}");
+        };
+        assert_eq!(1 + poly.path.len(), 4);
+
+        let smooth_rr = ShapeStroke::new(
+            Shape::Rectangle(rect.clone()),
+            Style::Smooth(SmoothOptions::default()),
+        );
+        let rough_rr = ShapeStroke::new(
+            Shape::Rectangle(rect.clone()),
+            Style::Rough(RoughOptions::default()),
+        );
+        let rough_dm = ShapeStroke::new(
+            Shape::Polygon(poly.clone()),
+            Style::Rough(RoughOptions::default()),
+        );
+        assert!(smooth_rr.bounds().extents().x > 100.0);
+        assert!(rough_rr.bounds().extents().x > 100.0);
+        assert!(rough_dm.bounds().extents().y > 50.0);
+    }
+
+    #[test]
+    fn test_shape_inline_label_editing_and_search() {
+        use crate::Engine;
+        use crate::pens::PenStyle;
+        use crate::strokes::Stroke;
+        use rnote_compose::builders::ShapeBuilderType;
+        use rnote_compose::penevent::{KeyboardKey, PenEvent};
+        use rnote_compose::penpath::Element;
+        use std::collections::HashSet;
+        use std::time::{Duration, Instant};
+
+        let mut engine = Engine::default();
+        engine.config.write().pens_config.shaper_config.builder_type =
+            ShapeBuilderType::RoundedRectangle;
+        let _ = engine.change_pen_style(PenStyle::Shaper);
+
+        let t0 = Instant::now();
+        let _ = engine.handle_pen_event(
+            PenEvent::Down {
+                element: Element::new(Vector2::new(40.0, 40.0), 0.5),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0,
+        );
+        let _ = engine.handle_pen_event(
+            PenEvent::Down {
+                element: Element::new(Vector2::new(240.0, 140.0), 0.5),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0 + Duration::from_millis(16),
+        );
+        let _ = engine.handle_pen_event(
+            PenEvent::Up {
+                element: Element::new(Vector2::new(240.0, 140.0), 0.0),
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0 + Duration::from_millis(32),
+        );
+        assert_eq!(engine.store.stroke_keys_as_rendered().len(), 1);
+
+        // Press Enter workflow: start inline label editing on last shape
+        let (started, _) = engine.begin_edit_last_shaper_label();
+        assert!(started);
+        assert!(engine.penholder.is_handling_text_input());
+
+        let _ = engine.handle_pen_event(
+            PenEvent::Text {
+                text: "OLTP".to_string(),
+            },
+            None,
+            t0 + Duration::from_millis(50),
+        );
+        let _ = engine.handle_pen_event(
+            PenEvent::KeyPressed {
+                keyboard_key: KeyboardKey::CarriageReturn,
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0 + Duration::from_millis(70),
+        );
+        assert!(!engine.penholder.is_handling_text_input());
+
+        let matches = engine.search_text("oltp");
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].text, "OLTP");
+
+        // Double-click / point lookup re-enters inline editing and BackSpace edits text
+        let (reentered, _) = engine.begin_edit_shape_label_at(Vector2::new(140.0, 90.0));
+        assert!(reentered);
+        let _ = engine.handle_pen_event(
+            PenEvent::KeyPressed {
+                keyboard_key: KeyboardKey::BackSpace,
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0 + Duration::from_millis(90),
+        );
+        let _ = engine.handle_pen_event(
+            PenEvent::KeyPressed {
+                keyboard_key: KeyboardKey::Escape,
+                modifier_keys: HashSet::new(),
+            },
+            None,
+            t0 + Duration::from_millis(110),
+        );
+
+        let key = engine.store.stroke_keys_as_rendered()[0];
+        let Some(Stroke::ShapeStroke(shape_stroke)) = engine.store.get_stroke_ref(key) else {
+            panic!("Expected ShapeStroke");
+        };
+        assert_eq!(
+            shape_stroke.label.as_ref().map(|l| l.text.as_str()),
+            Some("OLT")
+        );
+    }
 }

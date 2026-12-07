@@ -12,6 +12,7 @@ use p2d::math::Vector2;
 use rnote_compose::penevent::ShortcutKey;
 use rnote_engine::Camera;
 use rnote_engine::ext::GraphenePointExt;
+use rnote_engine::pens::PenStyle;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
@@ -756,12 +757,12 @@ mod imp {
                 ));
             }
 
-            // Double press to select word, triple press to select line
+            // Double press to edit shape label inline (or select word), triple press to select line
             {
                 self.canvas_multi_press_gesture.connect_pressed(clone!(
                     #[weak(rename_to=canvaswrapper)]
                     obj,
-                    move |signal, n_press, _, _| {
+                    move |signal, n_press, x, y| {
                         // cycle through 0, 1, 2 - single, double, triple press
                         let action = (n_press - 1) % 3;
 
@@ -781,7 +782,31 @@ mod imp {
 
                         match action {
                             // Double press
-                            1 => canvas.engine_mut().text_select_closest_word(),
+                            1 => {
+                                if canvas.engine_ref().current_pen_style_w_override()
+                                    != PenStyle::Typewriter
+                                    && let Some(canvas_point) = canvaswrapper.compute_point(
+                                        &canvas,
+                                        &graphene::Point::new(x as f32, y as f32),
+                                    )
+                                {
+                                    let doc_pos = canvas
+                                        .engine_ref()
+                                        .camera
+                                        .transform()
+                                        .inverse()
+                                        .transform_point2(canvas_point.to_p2d_vec());
+                                    let (started, wf) =
+                                        canvas.engine_mut().begin_edit_shape_label_at(doc_pos);
+                                    if started {
+                                        signal.set_state(EventSequenceState::Claimed);
+                                        canvas.grab_focus();
+                                        canvas.emit_handle_widget_flags(wf);
+                                        return;
+                                    }
+                                }
+                                canvas.engine_mut().text_select_closest_word();
+                            }
                             // Triple press
                             2 => canvas.engine_mut().text_select_closest_line(),
                             _ => unreachable!(),
